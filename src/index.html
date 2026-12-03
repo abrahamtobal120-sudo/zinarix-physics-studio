@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' zinarix:; script-src 'self' zinarix: 'unsafe-eval' 'unsafe-inline'; style-src 'self' zinarix: 'unsafe-inline'; img-src 'self' zinarix: data: blob:; media-src 'self' blob: data:; connect-src 'self' zinarix: blob: data:; frame-src 'self' zinarix:; worker-src 'self' blob:">
+<title>Zinarix Physics Studio</title>
+<link rel="icon" href="./assets/logo-mark.svg">
+<link rel="stylesheet" href="../node_modules/codemirror/lib/codemirror.css">
+<link rel="stylesheet" href="./styles/zinarix.css">
+<script src="../node_modules/codemirror/lib/codemirror.js"></script>
+<script src="../node_modules/codemirror/mode/javascript/javascript.js"></script>
+<script src="../node_modules/codemirror/mode/clike/clike.js"></script>
+<script src="../node_modules/codemirror/addon/edit/matchbrackets.js"></script>
+<script src="../node_modules/codemirror/addon/edit/closebrackets.js"></script>
+<script type="importmap">
+{ "imports": {
+    "three": "../node_modules/three/build/three.module.js",
+    "three/addons/": "./js/vendor/three-addons/"
+} }
+</script>
+</head>
+<body>
+<div id="splash">
+  <img src="./assets/logo.svg" alt="Zinarix" class="splash-logo">
+  <div class="splash-name">ZINARIX <span>PHYSICS STUDIO</span></div>
+  <div class="splash-status" id="splash-status">Detectando capacidades del equipo…</div>
+  <div class="splash-bar"><div id="splash-progress"></div></div>
+</div>
+
+<div id="app" class="hidden">
+  <!-- ============================ BARRA SUPERIOR ============================ -->
+  <header id="topbar">
+    <div class="brand" title="Zinarix Physics Studio">
+      <img src="./assets/logo-mark.svg" alt="" class="brand-mark">
+      <span class="brand-name">ZINARIX</span><span class="brand-sub">Physics Studio</span>
+    </div>
+    <nav class="menubar">
+      <div class="menu">
+        <button class="menu-btn">Archivo</button>
+        <div class="menu-pop">
+          <button data-action="project-new">Nuevo proyecto <kbd>Ctrl+N</kbd></button>
+          <button data-action="project-open">Abrir proyecto… <kbd>Ctrl+O</kbd></button>
+          <div class="menu-sub" id="recent-menu"><span class="menu-label">Recientes</span><div id="recent-list" class="menu-recent"></div></div>
+          <hr>
+          <button data-action="project-save">Guardar <kbd>Ctrl+S</kbd></button>
+          <button data-action="project-save-as">Guardar como… <kbd>Ctrl+Shift+S</kbd></button>
+          <hr>
+          <button data-action="export-csv">Exportar datos (CSV)</button>
+          <button data-action="export-json">Exportar experimento (JSON)</button>
+          <button data-action="export-png">Capturar imagen (PNG) <kbd>F12</kbd></button>
+          <button data-action="record-toggle">Grabar / detener vídeo <kbd>Ctrl+R</kbd></button>
+        </div>
+      </div>
+      <div class="menu">
+        <button class="menu-btn">Simulación</button>
+        <div class="menu-pop">
+          <button data-action="sim-play">Reproducir / pausar <kbd>Espacio</kbd></button>
+          <button data-action="sim-step">Avanzar un paso <kbd>.</kbd></button>
+          <button data-action="sim-reset">Reiniciar experimento <kbd>R</kbd></button>
+          <button data-action="slowmo-toggle">Cámara lenta (×0.25) <kbd>L</kbd></button>
+          <hr>
+          <button data-action="gravity-earth">Gravedad terrestre (9.81 m/s²)</button>
+          <button data-action="gravity-moon">Gravedad lunar (1.62 m/s²)</button>
+          <button data-action="gravity-mars">Gravedad marciana (3.72 m/s²)</button>
+          <button data-action="gravity-zero">Ingravidez (0 m/s²)</button>
+        </div>
+      </div>
+      <div class="menu">
+        <button class="menu-btn">Ver</button>
+        <div class="menu-pop">
+          <button data-action="view-presentation">Modo de presentación <kbd>F5</kbd></button>
+          <button data-action="view-fullscreen">Pantalla completa <kbd>F11</kbd></button>
+          <button data-action="view-reset-camera">Restablecer cámara <kbd>Inicio</kbd></button>
+          <hr>
+          <button data-action="view-toggle-left">Panel de escena <kbd>Ctrl+1</kbd></button>
+          <button data-action="view-toggle-right">Panel de propiedades <kbd>Ctrl+2</kbd></button>
+          <button data-action="view-toggle-dock">Panel inferior <kbd>Ctrl+3</kbd></button>
+          <button data-action="view-grid">Mostrar / ocultar rejilla <kbd>G</kbd></button>
+          <button data-action="view-stats">Mostrar / ocultar estadísticas</button>
+        </div>
+      </div>
+      <div class="menu">
+        <button class="menu-btn">Ayuda</button>
+        <div class="menu-pop">
+          <button data-action="help-shortcuts">Atajos y controles de cámara <kbd>F1</kbd></button>
+          <button data-action="help-equations">Ecuaciones del experimento</button>
+          <button data-action="help-docs">Documentación de ecuaciones físicas</button>
+          <button data-action="help-contributions">Aportaciones originales de Zinarix</button>
+          <hr>
+          <button data-action="help-hardware">Diagnóstico del equipo</button>
+          <button data-action="help-credits">Créditos y licencias</button>
+          <button data-action="help-about">Acerca de Zinarix Physics Studio</button>
+        </div>
+      </div>
+    </nav>
+
+    <div class="transport">
+      <button class="tbtn" data-action="sim-reset" title="Reiniciar (R)"><svg viewBox="0 0 24 24"><path d="M12 5V2L7 6l5 4V7a5 5 0 1 1-5 5H5a7 7 0 1 0 7-7z"/></svg></button>
+      <button class="tbtn primary" data-action="sim-play" id="btn-play" title="Reproducir / pausar (Espacio)"><svg viewBox="0 0 24 24" class="ico-pause"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg><svg viewBox="0 0 24 24" class="ico-play"><path d="M8 5v14l11-7z"/></svg></button>
+      <button class="tbtn" data-action="sim-step" title="Avanzar un paso (.)"><svg viewBox="0 0 24 24"><path d="M6 5v14l9-7zM16 5h2v14h-2z"/></svg></button>
+      <div class="timescale" title="Escala temporal (cámara lenta)">
+        <label for="timescale">Tiempo</label>
+        <input type="range" id="timescale" min="0.02" max="2" step="0.01" value="1">
+        <output id="timescale-out">×1.00</output>
+        <button class="chip" data-action="slowmo-toggle" id="btn-slowmo">Cámara lenta</button>
+      </div>
+    </div>
+
+    <div class="top-right">
+      <button class="rec-btn" data-action="record-toggle" id="btn-rec" title="Grabar vídeo del experimento (Ctrl+R)"><span class="rec-dot"></span><span id="rec-label">Grabar</span></button>
+      <button class="tbtn" data-action="export-png" title="Capturar imagen (F12)"><svg viewBox="0 0 24 24"><path d="M9 4 7.2 6H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-3.2L15 4zm3 4a5 5 0 1 1 0 10 5 5 0 0 1 0-10zm0 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg></button>
+      <label class="quality" title="Nivel gráfico">
+        <span>Calidad</span>
+        <select id="quality-select">
+          <option value="auto">Automática</option>
+          <option value="bajo">Baja</option>
+          <option value="medio">Media</option>
+          <option value="alto">Alta</option>
+          <option value="ultra">Ultra</option>
+        </select>
+      </label>
+      <button class="tbtn" data-action="view-presentation" title="Modo de presentación (F5)"><svg viewBox="0 0 24 24"><path d="M3 4h18v12H3zM11 17h2v3h4v1H7v-1h4z"/></svg></button>
+    </div>
+  </header>
+
+  <!-- ============================== CUERPO =============================== -->
+  <div id="workspace">
+    <aside id="left-panel" class="panel">
+      <div class="panel-head"><span>Experimentos</span></div>
+      <div id="experiment-list" class="exp-list"></div>
+      <div class="panel-head"><span>Escena</span><span class="head-actions" id="outliner-actions"></span></div>
+      <div id="outliner" class="outliner"></div>
+    </aside>
+
+    <main id="center">
+      <div id="viewport">
+        <canvas id="scene-canvas" tabindex="0"></canvas>
+        <iframe id="volumetric-frame" title="Motor volumétrico GPU" class="hidden"></iframe>
+        <div id="hud" class="hud">
+          <div class="hud-title" id="hud-title">—</div>
+          <div class="hud-metrics" id="hud-metrics"></div>
+        </div>
+        <div id="hud-camera" class="hud-cam">Cámara: <b id="cam-mode">Órbita</b> · Clic derecho + WASD para volar</div>
+        <div id="scene-tools" class="scene-tools"></div>
+        <div id="rec-indicator" class="rec-indicator hidden">● REC <span id="rec-time">00:00</span></div>
+        <div id="presentation-overlay" class="pres-overlay hidden">
+          <div class="pres-top"><img src="./assets/logo-mark.svg" alt=""><span id="pres-title"></span></div>
+          <div class="pres-eq" id="pres-eq"></div>
+          <div class="pres-metrics" id="pres-metrics"></div>
+          <div class="pres-hint">← → cambiar experimento · Espacio pausar · Esc salir</div>
+        </div>
+        <div id="vol-error" class="vol-error hidden"></div>
+      </div>
+
+      <section id="dock">
+        <div class="dock-tabs">
+          <button class="dock-tab active" data-tab="charts">Gráficas científicas</button>
+          <button class="dock-tab" data-tab="code">Editor de programación</button>
+          <button class="dock-tab" data-tab="data">Datos</button>
+          <button class="dock-tab" data-tab="console">Consola</button>
+          <div class="dock-spacer"></div>
+          <div class="dock-tools" id="dock-tools-charts">
+            <button class="chip" data-action="charts-pause" id="btn-charts-pause">Pausar gráficas</button>
+            <button class="chip" data-action="charts-clear">Limpiar</button>
+            <button class="chip" data-action="export-csv">CSV</button>
+          </div>
+          <button class="dock-collapse" data-action="view-toggle-dock" title="Ocultar panel">▾</button>
+        </div>
+        <div class="dock-body">
+          <div class="dock-page active" id="page-charts"><div id="charts" class="charts"></div></div>
+          <div class="dock-page" id="page-code">
+            <div class="code-bar">
+              <div class="code-tabs" id="code-tabs"></div>
+              <div class="code-actions">
+                <select id="code-examples" title="Ejemplos"></select>
+                <button class="chip" data-action="editor-reset">Restaurar</button>
+                <button class="chip" data-action="editor-stop">Detener</button>
+                <button class="chip accent" data-action="editor-run">▶ Ejecutar / compilar <kbd>Ctrl+Enter</kbd></button>
+              </div>
+            </div>
+            <div class="code-wrap"><div id="code-editor"></div><pre id="code-output" class="code-output"></pre></div>
+          </div>
+          <div class="dock-page" id="page-data"><div class="data-wrap"><table id="data-table"></table></div></div>
+          <div class="dock-page" id="page-console"><div class="console-bar"><button class="chip" data-action="console-clear">Limpiar consola</button></div><pre id="console" class="console"></pre></div>
+        </div>
+      </section>
+    </main>
+
+    <aside id="right-panel" class="panel">
+      <div class="panel-head"><span>Propiedades</span></div>
+      <div id="properties" class="props"></div>
+      <div class="panel-head"><span>Gravedad</span></div>
+      <div id="gravity-panel" class="props"></div>
+      <div class="panel-head"><span>Selección</span></div>
+      <div id="selection-panel" class="props"><div class="muted small">Haz clic sobre un objeto de la escena para editarlo.</div></div>
+    </aside>
+  </div>
+
+  <footer id="statusbar">
+    <span id="st-engine">Motor: —</span>
+    <span id="st-time">t = 0.000 s</span>
+    <span id="st-fps">— FPS</span>
+    <span id="st-steps">—</span>
+    <span class="grow"></span>
+    <span id="st-project">Proyecto sin guardar</span>
+    <span id="st-gpu">GPU: —</span>
+    <span id="st-tier">Nivel: —</span>
+  </footer>
+</div>
+
+<div id="modal" class="modal hidden" role="dialog" aria-modal="true">
+  <div class="modal-card">
+    <div class="modal-head"><span id="modal-title"></span><button class="modal-x" data-action="modal-close" title="Cerrar">✕</button></div>
+    <div class="modal-body" id="modal-body"></div>
+  </div>
+</div>
+<div id="toasts"></div>
+
+<script type="module" src="./js/app.js"></script>
+</body>
+</html>

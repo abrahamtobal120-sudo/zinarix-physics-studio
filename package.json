@@ -1,0 +1,99 @@
+{
+  "name": "zinarix-physics-studio",
+  "productName": "Zinarix Physics Studio",
+  "version": "1.0.0",
+  "description": "Estudio de simulación física 3D de código abierto: líquidos SPH, fuego y humo volumétrico en GPU, cuerpos rígidos, destrucción, órbitas y túnel de viento.",
+  "main": "electron/main.js",
+  "license": "MIT",
+  "author": "Zinarix",
+  "homepage": "https://github.com/abrahamtobal120-sudo/zinarix-physics-studio",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/",
+    "test:ui": "electron . --selftest",
+    "dist:win": "electron-builder --win nsis portable --x64 -c.electronDist=node_modules/electron/dist",
+    "dist:mac": "electron-builder --mac dmg zip",
+    "dist:linux": "electron-builder --linux AppImage deb tar.gz"
+  },
+  "build": {
+    "appId": "com.zinarix.physicsstudio",
+    "productName": "Zinarix Physics Studio",
+    "artifactName": "Zinarix-Physics-Studio-${version}-${os}-${arch}.${ext}",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "electron/**",
+      "src/**",
+      "LICENSE",
+      "THIRD_PARTY_LICENSES/**",
+      "node_modules/three/build/three.module.js",
+      "node_modules/three/build/three.core.js",
+      "node_modules/three/LICENSE",
+      "node_modules/codemirror/lib/**",
+      "node_modules/codemirror/mode/javascript/**",
+      "node_modules/codemirror/mode/clike/**",
+      "node_modules/codemirror/addon/edit/**",
+      "node_modules/codemirror/LICENSE",
+      "package.json",
+      "docs/**"
+    ],
+    "fileAssociations": [
+      {
+        "ext": "zinarix",
+        "name": "Proyecto Zinarix",
+        "role": "Editor"
+      }
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "language": "3082",
+      "shortcutName": "Zinarix Physics Studio"
+    },
+    "portable": {
+      "artifactName": "Zinarix-Physics-Studio-${version}-portable.exe"
+    },
+    "mac": {
+      "icon": "build/icon.png",
+      "category": "public.app-category.education",
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "hardenedRuntime": false,
+      "identity": null
+    },
+    "linux": {
+      "icon": "build/icon.png",
+      "category": "Education",
+      "target": [
+        "AppImage",
+        "deb",
+        "tar.gz"
+      ],
+      "maintainer": "Zinarix <noreply@zinarix.local>"
+    },
+    "asarUnpack": []
+  },
+  "devDependencies": {
+    "electron": "^45.6.0",
+    "electron-builder": "^26.18.0"
+  },
+  "dependencies": {
+    "codemirror": "^5.65.21",
+    "three": "^0.187.0"
+  },
+  "allowScripts": {
+    "electron@45.6.0": true,
+    "electron-winstaller@5.4.0": true
+  }
+}

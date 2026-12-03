@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<!--
+  Zinarix Physics Studio — página de integración del motor volumétrico Trinity.
+  Trinity (c) 2020 Jamie Portsmouth, licencia MIT (ver LICENSE en esta carpeta).
+  Esta página sustituye a index.html de Trinity: oculta su interfaz propia y
+  expone window.ZinarixTrinity para que la interfaz de Zinarix controle el solver.
+  Cambios Zinarix (MIT): API de control, lectura de campos en GPU (readPixels),
+  cámara libre WASD, captura de errores de compilación GLSL, escala temporal.
+-->
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Motor volumétrico</title>
+<style>
+  html, body { margin: 0; padding: 0; overflow: hidden; height: 100%; width: 100%; background: #050607; }
+  #gui, .dg, .CodeMirror, #toggle-code-button, #text-canvas { display: none !important; }
+  #container { position: absolute; inset: 0; }
+  #render-canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+</style>
+</head>
+<body>
+<script src="./js/thirdparty/jquery-3.3.1.min.js"></script>
+<script src="./js/thirdparty/jquery-ui.min.js"></script>
+<script src="./js/thirdparty/jquery-ui.css.js"></script>
+<script src="./js/thirdparty/codemirror/codemirror.js"></script>
+<script src="./js/thirdparty/codemirror/panel.js"></script>
+<script src="./js/thirdparty/codemirror/buttons.js"></script>
+<script src="./js/thirdparty/codemirror/clike.js"></script>
+<script src="./js/thirdparty/three/three.min.js"></script>
+<script src="./js/thirdparty/three/libs/dat.gui.min.js"></script>
+<script src="./js/thirdparty/three/controls/OrbitControls.js"></script>
+<script src="./js/gl.js"></script>
+<script src="./js/presets.js"></script>
+<script src="./js/gui.js"></script>
+<script src="./js/shaders.js"></script>
+<script src="./js/renderer.js"></script>
+<script src="./js/solver.js"></script>
+<script src="./js/trinity.js"></script>
+
+<div id="container">
+  <div id="gui"></div>
+  <textarea id="textarea-code"></textarea>
+  <textarea id="textarea-errors"></textarea>
+  <canvas id="render-canvas"></canvas>
+  <canvas id="text-canvas"></canvas>
+</div>
+
+<script>
+'use strict';
+var editor, error_editor;
+(function () {
+  const api = { ready: false, error: null, compileErrors: [], timeScale: 1, baseTimestep: 1, running: true,
+                frameCallbacks: [], keys: {}, stepsPerFrame: 1 };
+  window.ZinarixTrinity = api;
+
+  function boot() {
+    try {
+      const canvas = document.getElementById('render-canvas');
+      GLU.setupGL(canvas);
+      if (!GLU.gl) throw new Error('WebGL2 no disponible');
+      if (!GLU.floatBufExt) throw new Error('La GPU no soporta EXT_color_buffer_float (texturas de punto flotante)');
+      window.gl = GLU.gl;
+      const tA = document.getElementById('textarea-code');
+      editor = CodeMirror(el => tA.parentNode.replaceChild(el, tA), { mode: 'x-shader/x-fragment' });
+      const tE = document.getElementById('textarea-errors');
+      error_editor = CodeMirror(el => tE.parentNode.replaceChild(el, tE), { mode: 'x-shader/x-fragment', readOnly: true });
+      // Captura de errores de compilación para mostrarlos en el editor de Zinarix
+      const origCompileError = Trinity.prototype.compile_error;
+      Trinity.prototype.compile_error = function (shaderName, shaderTypeStr, log) {
+        api.compileErrors.push({ program: shaderName, type: shaderTypeStr, log: String(log) });
+        try { return origCompileError.apply(this, arguments); } catch (e) {}
+      };
+      const origLinkError = Trinity.prototype.link_error;
+      Trinity.prototype.link_error = function (info, log) {
+        api.compileErrors.push({ program: 'link', type: 'link', log: String(log) });
+        try { return origLinkError.apply(this, arguments); } catch (e) {}
+      };
+      new Trinity(editor, error_editor);
+      // Resolución interna del render volumétrico (escala según el nivel gráfico)
+      trinity.resize = function () {
+        const s = api.renderScale || 1;
+        this._resize(Math.max(64, Math.round(window.innerWidth * s)), Math.max(64, Math.round(window.innerHeight * s)));
+      };
+      // Desactivar atajos propios de Trinity (los gestiona Zinarix)
+      window.removeEventListener('keydown', trinity, false);
+      trinity.resize();
+      api.ready = true;
+      requestAnimationFrame(loop);
+    } catch (e) {
+      api.error = String(e && e.message || e);
+    }
+  }
+
+  let last = performance.now();
+  function loop(now) {
+    const dt = Math.min(0.1, (now - last) / 1000); last = now;
+    try {
+      flyCamera(dt);
+      const s = trinity.solver;
+      s.settings.timestep = api.baseTimestep * api.timeScale;
+      if (api.running && !s.paused) {
+        for (let k = 0; k < api.stepsPerFrame; k++) trinity.runFrame();
+      } else {
+        trinity.renderer.render(s);
+      }
+      for (const cb of api.frameCallbacks) cb();
+    } catch (e) { api.error = String(e && e.message || e); }
+    requestAnimationFrame(loop);
+  }
+
+  // ---------------- cámara libre (WASD/QE) además de la órbita del ratón ----
+  window.addEventListener('keydown', e => { api.keys[e.code] = true; });
+  window.addEventListener('keyup', e => { api.keys[e.code] = false; });
+  window.addEventListener('blur', () => { api.keys = {}; });
+  function flyCamera(dt) {
+    const k = api.keys; if (!trinity) return;
+    let f = 0, r = 0, u = 0;
+    if (k.KeyW) f += 1; if (k.KeyS) f -= 1; if (k.KeyD) r += 1; if (k.KeyA) r -= 1; if (k.KeyE) u += 1; if (k.KeyQ) u -= 1;
+    if (!f && !r && !u) return;
+    const cam = trinity.camera, ctl = trinity.camControls;
+    const L = trinity.solver.domain ? trinity.solver.domain.L : [128, 128, 128];
+    const speed = Math.max(L[0], L[1], L[2]) * 0.6 * dt * (k.ShiftLeft ? 3 : 1);
+    const fwd = new THREE.Vector3().subVectors(ctl.target, cam.position).normalize();
+    const right = new THREE.Vector3().crossVectors(fwd, cam.up).normalize();
+    const mv = new THREE.Vector3().addScaledVector(fwd, f * speed).addScaledVector(right, r * speed).addScaledVector(cam.up, u * speed);
+    cam.position.add(mv); ctl.target.add(mv); ctl.update(); trinity.render_dirty();
+  }
+  api.fly = (code, down) => { api.keys[code] = !!down; };
+
+  // ------------------------------- API pública ------------------------------
+  api.loadState = function (state) {
+    api.compileErrors = [];
+    const ok = trinity.load_state(JSON.parse(JSON.stringify(state)));
+    api.baseTimestep = trinity.solver.settings.timestep;
+    return ok && trinity.solver.compiled_successfully;
+  };
+  api.presetNames = () => Object.keys(_presets_table);
+  api.presetState = (name) => JSON.parse(_presets_table[name]);
+  api.getState = () => trinity.get_state();
+  api.setProgram = function (name, code) {
+    api.compileErrors = [];
+    trinity.getDoc(name).setValue(code);
+    trinity.gui.refresh();
+    trinity.solver.compileShaders();
+    trinity.renderer.compileShaders();
+    trinity.render_dirty();
+    return { ok: trinity.solver.compiled_successfully && !!trinity.renderer.volumeProgram, errors: api.compileErrors.slice() };
+  };
+  api.getProgram = (name) => trinity.getGlsl(name);
+  api.uniformSpecs = function () {
+    const out = [];
+    for (const line of trinity.getGlsl('common').split('\n')) {
+      const m = line.match(/^\s*uniform\s+(float|vec3)\s+(\w+)\s*;\s*\/\/\s*(\{.*\})/);
+      if (!m) continue;
+      try { const spec = JSON.parse(m[3]); spec.type = m[1]; spec.uniform = m[2]; out.push(spec); } catch (e) {}
+    }
+    return out;
+  };
+  api.getUniform = (name) => trinity.getGUI().simulationFolder.parameters[name];
+  api.setUniform = function (name, value) {
+    const P = trinity.getGUI().simulationFolder.parameters;
+    P[name] = value;
+    if (Array.isArray(value)) trinity.solver.syncColorToShader(name, value);
+    else trinity.solver.syncFloatToShader(name, value);
+    trinity.render_dirty();
+  };
+  api.setSolver = (k, v) => { trinity.solver.settings[k] = v; if (k === 'timestep') api.baseTimestep = v; };
+  api.setRenderer = (k, v) => { trinity.renderer.settings[k] = v; trinity.render_dirty(); };
+  api.restart = () => { trinity.solver.restart(); trinity.render_dirty(); };
+  api.setRunning = (on) => { api.running = !!on; trinity.solver.paused = !on; };
+  api.resetCamera = () => trinity.resetCam();
+  api.setRenderScale = (s) => { api.renderScale = s; trinity.resize(); };
+  api.canvas = () => document.getElementById('render-canvas');
+  api.info = () => ({ frame: trinity.solver.frame, time: trinity.solver.time, max: trinity.solver.settings.max_timesteps,
+                      Nx: trinity.solver.settings.Nx, Ny: trinity.solver.settings.Ny, Nz: trinity.solver.settings.Nz,
+                      spp: trinity.renderer.spp, renderer: GLU.gl.getParameter(GLU.gl.VERSION) });
+
+  // Lectura del plano medio z = Nz/2 de los campos (velocidad, temperatura, medio).
+  // Devuelve arreglos Nx×Ny reales calculados por el solver en la GPU.
+  api.readMidPlane = function () {
+    const s = trinity.solver, d = s.domain; if (!d) return null;
+    const gl = GLU.gl, k = Math.floor(d.Nz / 2), width = d.Ncol * d.Nx;
+    const Nx = d.Nx, Ny = d.Ny;
+    const out = { Nx, Ny, L: d.L, frame: s.frame, v: new Float32Array(Nx * Ny * 3), P: new Float32Array(Nx * Ny), T: new Float32Array(Nx * Ny), medium: new Float32Array(Nx * Ny) };
+    const cur = s.frame % 2; // tras cada paso el campo vigente de v y P queda en el búfer [frame % 2]
+    const fb = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    const row = new Float32Array(width * 4);
+    const grab = (tex, cb) => {
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex.glName || tex.tex || tex.texture || tex, 0);
+      for (let r = 0; r < d.Nrow; r++) {
+        gl.readPixels(0, r * d.Nz + k, width, 1, gl.RGBA, gl.FLOAT, row);
+        for (let col = 0; col < d.Ncol; col++) {
+          const j = col + r * d.Ncol; if (j >= Ny) break;
+          for (let i = 0; i < Nx; i++) cb(i, j, row, (col * Nx + i) * 4);
+        }
+      }
+    };
+    try {
+      grab(s.Vair[cur], (i, j, a, o) => { const q = (j * Nx + i) * 3; out.v[q] = a[o]; out.v[q + 1] = a[o + 1]; out.v[q + 2] = a[o + 2]; });
+      grab(s.Pair[cur], (i, j, a, o) => { out.P[j * Nx + i] = a[o]; });
+      grab(s.Tair[0], (i, j, a, o) => { out.T[j * Nx + i] = a[o]; });
+      grab(s.absorption[0], (i, j, a, o) => { out.medium[j * Nx + i] = (a[o] + a[o + 1] + a[o + 2]) / 3; });
+      grab(s.scattering[0], (i, j, a, o) => { out.medium[j * Nx + i] += (a[o] + a[o + 1] + a[o + 2]) / 3; });
+    } finally {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.deleteFramebuffer(fb);
+    }
+    return out;
+  };
+
+  window.addEventListener('load', boot);
+})();
+</script>
+</body>
+</html>
