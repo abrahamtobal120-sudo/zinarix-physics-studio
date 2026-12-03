@@ -9,7 +9,7 @@
   "homepage": "https://github.com/abrahamtobal120-sudo/zinarix-physics-studio",
   "scripts": {
     "start": "electron .",
-    "test": "node --test test/",
+    "test": "node --test \"test/*.test.mjs\"",
     "test:ui": "electron . --selftest",
     "dist:win": "electron-builder --win nsis portable --x64 -c.electronDist=node_modules/electron/dist",
     "dist:mac": "electron-builder --mac dmg zip",
